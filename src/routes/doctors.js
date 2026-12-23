@@ -4,7 +4,11 @@ const { getDB } = require("../config/db");
 
 const router = express.Router();
 
-// GET /api/doctors — Compound Query, Filtering, Sorting & Pagination (Challenge 4)
+function escapeRegex(str = "") {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// GET /api/doctors — Compound Query, Filtering, Sorting & Pagination
 router.get("/", async (req, res) => {
   try {
     const {
@@ -22,54 +26,70 @@ router.get("/", async (req, res) => {
     const db = getDB();
     const usersCollection = db.collection("users");
 
-    // মূল ফিল্টার: শুধুমাত্র doctor/operator রোল
-    const query = { role: "operator" };
+    const andConditions = [{ role: "operator" }];
 
-    // হোম পেজের Featured Doctors-এর জন্য ভেরিফায়েড ডক্টর দেখানো
+    // হোম পেজের Featured Doctors-এর জন্য ভেরিফায়েড/অ্যাক্টিভ ডক্টর
     if (featured === "true") {
-      query.isVerified = true;
+      andConditions.push({
+        $or: [{ isVerified: true }, { status: "ACTIVE" }],
+      });
     }
 
-    // নাম, স্পেশালটি বা ক্লিনিক দিয়ে সার্চ
-    if (search.trim()) {
-      query.$or = [
-        { name: { $regex: search.trim(), $options: "i" } },
-        { specialty: { $regex: search.trim(), $options: "i" } },
-        { clinic: { $regex: search.trim(), $options: "i" } },
-      ];
+    // নাম, ডিপার্টমেন্ট, স্পেশালটি বা ক্লিনিক দিয়ে সার্চ
+    const trimmedSearch = String(search).trim();
+    if (trimmedSearch) {
+      const searchRegex = new RegExp(escapeRegex(trimmedSearch), "i");
+      andConditions.push({
+        $or: [
+          { name: searchRegex },
+          { department: searchRegex },
+          { specialty: searchRegex },
+          { title: searchRegex },
+          { clinic: searchRegex },
+        ],
+      });
     }
 
-    // ডিপার্টমেন্ট / স্পেশালটি ফিল্টার
-    if (department.trim() && department !== "All") {
-      query.specialty = { $regex: department.trim(), $options: "i" };
+    // ডিপার্টমেন্ট / স্পেশালটি ফিল্টার (department ও specialty উভয় ফিল্ডে ম্যাচ)
+    const trimmedDept = String(department).trim();
+    if (trimmedDept && trimmedDept !== "All") {
+      const deptRegex = new RegExp(escapeRegex(trimmedDept), "i");
+      andConditions.push({
+        $or: [{ department: deptRegex }, { specialty: deptRegex }],
+      });
     }
 
     // লোকেশন ফিল্টার
-    if (location.trim() && location !== "All") {
-      query.location = { $regex: location.trim(), $options: "i" };
+    const trimmedLocation = String(location).trim();
+    if (trimmedLocation && trimmedLocation !== "All") {
+      andConditions.push({
+        location: new RegExp(escapeRegex(trimmedLocation), "i"),
+      });
     }
 
-    // কনসালটেশন ফি রেঞ্জ ফিল্টার (minFee / maxFee)
-    if (minFee !== undefined || maxFee !== undefined) {
-      query.fee = {};
-      if (minFee !== undefined && minFee !== "") {
-        query.fee.$gte = Number(minFee);
-      }
-      if (maxFee !== undefined && maxFee !== "") {
-        query.fee.$lte = Number(maxFee);
-      }
-      if (Object.keys(query.fee).length === 0) {
-        delete query.fee;
-      }
+    // কনসালটেশন ফি রেঞ্জ ফিল্টার (fee এবং consultationFee উভয় সাপোর্ট)
+    const hasMin = minFee !== undefined && String(minFee).trim() !== "";
+    const hasMax = maxFee !== undefined && String(maxFee).trim() !== "";
+    if (hasMin || hasMax) {
+      const feeCond = {};
+      if (hasMin) feeCond.$gte = Number(minFee);
+      if (hasMax) feeCond.$lte = Number(maxFee);
+
+      andConditions.push({
+        $or: [{ fee: feeCond }, { consultationFee: feeCond }],
+      });
     }
+
+    const query =
+      andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
     // সর্টিং লজিক
-    let sortOption = { rating: -1 };
-    if (sortBy === "fee_asc") sortOption = { fee: 1 };
-    else if (sortBy === "fee_desc") sortOption = { fee: -1 };
-    else if (sortBy === "newest") sortOption = { createdAt: -1 };
+    let sortOption = { rating: -1, _id: -1 };
+    if (sortBy === "fee_asc") sortOption = { fee: 1, consultationFee: 1 };
+    else if (sortBy === "fee_desc") sortOption = { fee: -1, consultationFee: -1 };
+    else if (sortBy === "newest") sortOption = { createdAt: -1, _id: -1 };
 
-    // পেজিনেশন (.skip() & .limit())
+    // পেজিনেশন
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.max(1, parseInt(limit, 10) || 8);
     const skip = (pageNum - 1) * limitNum;
