@@ -1,14 +1,25 @@
 {
   "name": "caresync-server",
   "version": "1.0.0",
-  "description": "CareSync — Next-Gen Telehealth & Specialist Care Booking Platform Backend API",
+  "description": "CareSync — Next-Gen Telehealth & Specialist Care Booking Platform Backend API with Express, MongoDB, JWT RBAC, and SSLCommerz",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js"
   },
-  "keywords": [],
-  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mminhaz72/caresync-server.git"
+  },
+  "keywords": [
+    "caresync",
+    "telehealth",
+    "express",
+    "mongodb",
+    "sslcommerz",
+    "jwt"
+  ],
+  "author": "MD. Minhaz",
   "license": "ISC",
   "dependencies": {
     "@google/genai": "^1.0.0",
