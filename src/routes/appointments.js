@@ -8,7 +8,7 @@ const router = express.Router();
 // POST /api/appointments — নতুন অ্যাপয়েন্টমেন্ট বুকিং (Atomic Double-Booking Prevention)
 router.post("/", verifyToken, verifyRole("patient"), async (req, res) => {
   try {
-    const { slotId, symptoms = "", paymentMethod = "stripe" } = req.body;
+    const { slotId, symptoms = "", paymentMethod = "sslcommerz" } = req.body;
 
     if (!slotId || !ObjectId.isValid(slotId)) {
       return res.status(400).json({
@@ -21,7 +21,6 @@ router.post("/", verifyToken, verifyRole("patient"), async (req, res) => {
     const slotsCollection = db.collection("slots");
     const appointmentsCollection = db.collection("appointments");
 
-    // Atomic update: শুধুমাত্র isBooked: false থাকলে true করবে (Double-booking আটকায়)
     const lockedSlot = await slotsCollection.findOneAndUpdate(
       { _id: new ObjectId(slotId), isBooked: false },
       { $set: { isBooked: true, bookedAt: new Date() } },
@@ -34,6 +33,8 @@ router.post("/", verifyToken, verifyRole("patient"), async (req, res) => {
         message: "This slot is already booked or no longer available.",
       });
     }
+
+    const isSSL = String(paymentMethod).toLowerCase() === "sslcommerz";
 
     const newAppointment = {
       slotId: lockedSlot._id.toString(),
@@ -51,8 +52,8 @@ router.post("/", verifyToken, verifyRole("patient"), async (req, res) => {
       mode: lockedSlot.mode,
       symptoms,
       paymentMethod,
-      paymentStatus: "paid", // Stripe/SSLCommerz ভেরিফিকেশনের পর আপডেট করা যাবে
-      status: "confirmed", // confirmed | completed | cancelled
+      paymentStatus: isSSL ? "unpaid" : "paid",
+      status: isSSL ? "pending" : "confirmed",
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -119,7 +120,7 @@ router.get("/doctor", verifyToken, verifyRole("operator"), async (req, res) => {
   }
 });
 
-// PATCH /api/appointments/:id/status — অ্যাপয়েন্টমেন্ট স্ট্যাটাস আপডেট (completed / cancelled)
+// PATCH /api/appointments/:id/status — অ্যাপয়েন্টমেন্ট স্ট্যাটাস ও প্রেসক্রিপশন আপডেট
 router.patch(
   "/:id/status",
   verifyToken,
@@ -127,7 +128,7 @@ router.patch(
   async (req, res) => {
     try {
       const { id } = req.params;
-      const { status } = req.body;
+      const { status, attendance, prescription } = req.body;
       const allowedStatuses = ["confirmed", "completed", "cancelled"];
 
       if (!ObjectId.isValid(id) || !allowedStatuses.includes(status)) {
@@ -149,7 +150,6 @@ router.patch(
         });
       }
 
-      // সিকিউরিটি চেক: শুধুমাত্র সংশ্লিষ্ট ডাক্তার, রোগী অথবা অ্যাডমিন স্ট্যাটাস বদলাতে পারবে
       const userId = req.dbUser._id.toString();
       if (
         req.dbUser.role !== "admin" &&
@@ -162,12 +162,18 @@ router.patch(
         });
       }
 
-      await db.collection("appointments").updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { status, updatedAt: new Date() } }
-      );
+      const updateFields = { status, updatedAt: new Date() };
+      if (typeof attendance === "boolean") {
+        updateFields.attendance = attendance;
+      }
+      if (prescription && typeof prescription === "object") {
+        updateFields.prescription = prescription;
+      }
 
-      // ক্যান্সেল হলে স্লটটি আবার বুকিংয়ের জন্য খুলে দেওয়া
+      await db
+        .collection("appointments")
+        .updateOne({ _id: new ObjectId(id) }, { $set: updateFields });
+
       if (status === "cancelled" && ObjectId.isValid(appointment.slotId)) {
         await db.collection("slots").updateOne(
           { _id: new ObjectId(appointment.slotId) },

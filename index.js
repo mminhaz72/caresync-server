@@ -8,16 +8,22 @@ const authRoutes = require("./src/routes/auth");
 const doctorsRoutes = require("./src/routes/doctors");
 const slotsRoutes = require("./src/routes/slots");
 const appointmentsRoutes = require("./src/routes/appointments");
+const paymentsRoutes = require("./src/routes/payments");
 const analyticsRoutes = require("./src/routes/analytics");
 const aiRoutes = require("./src/routes/ai");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-const allowedOrigins = [
-  process.env.CLIENT_URL,
-  "http://localhost:3000",
-].filter(Boolean);
+const allowedOrigins = Array.from(
+  new Set(
+    [
+      process.env.CLIENT_URL?.trim().replace(/\/+$/, ""),
+      "https://caresync-client-gilt.vercel.app",
+      "http://localhost:3000",
+    ].filter(Boolean)
+  )
+);
 
 app.use(
   cors({
@@ -26,6 +32,7 @@ app.use(
   })
 );
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // Base Route
 app.get("/", (req, res) => {
@@ -48,6 +55,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/doctors", doctorsRoutes);
 app.use("/api/slots", slotsRoutes);
 app.use("/api/appointments", appointmentsRoutes);
+app.use("/api/payments", paymentsRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/ai", aiRoutes);
 
