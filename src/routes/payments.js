@@ -5,7 +5,7 @@ const { verifyToken, verifyRole } = require("../middleware/auth");
 
 const router = express.Router();
 
-// SSLCommerz POST কলব্যাক সাধারণত application/x-www-form-urlencoded ফরম্যাটে পাঠায়
+// SSLCommerz POST কলব্যাক সাধারণত application/x-www-form-urlencoded ফরম্যাটে পাঠায়
 router.use(express.urlencoded({ extended: true }));
 
 function getSSLConfig() {
@@ -35,7 +35,7 @@ async function unlockSlot(db, slotId) {
       .collection("slots")
       .updateOne(
         { _id: new ObjectId(slotId) },
-        { $set: { isBooked: false }, $unset: { bookedAt: "" } }
+        { $set: { isBooked: false },$unset: { bookedAt: "" } }
       );
   }
 }
@@ -76,11 +76,17 @@ function isValidatedMatch(validationData, appointment) {
 }
 
 function buildSuccessRedirect(clientUrl, appointment) {
+  const timeRange = [appointment.startTime, appointment.endTime]
+    .filter(Boolean)
+    .join(" - ");
+  const schedule = [appointment.date, timeRange].filter(Boolean).join(" • ");
+
   const params = new URLSearchParams({
     tranId: appointment.transactionId || "",
     amount: String(appointment.fee || 0),
     doctor: appointment.doctorName || "Specialist",
     appointmentId: appointment._id.toString(),
+    schedule,
     date: appointment.date || "",
     startTime: appointment.startTime || "",
     endTime: appointment.endTime || "",
@@ -104,7 +110,12 @@ router.post("/init", verifyToken, verifyRole("patient"), async (req, res) => {
   let insertedAppointmentId = null;
 
   try {
-    const { slotId, symptoms = "" } = req.body;
+    const {
+      slotId,
+      phone = "",
+      symptoms = "",
+      medicalHistory = "",
+    } = req.body;
 
     if (!slotId || !ObjectId.isValid(slotId)) {
       return res.status(400).json({
@@ -136,6 +147,9 @@ router.post("/init", verifyToken, verifyRole("patient"), async (req, res) => {
       });
     }
 
+    const customerPhone =
+      String(phone || "").trim() || String(req.dbUser.phone || "").trim();
+
     const tranId = `CS-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)
@@ -150,12 +164,14 @@ router.post("/init", verifyToken, verifyRole("patient"), async (req, res) => {
       patientId: req.dbUser._id.toString(),
       patientName: req.dbUser.name,
       patientEmail: req.dbUser.email,
+      patientPhone: customerPhone,
       date: lockedSlot.date,
       startTime: lockedSlot.startTime,
       endTime: lockedSlot.endTime,
       fee: amount,
       mode: lockedSlot.mode,
       symptoms,
+      medicalHistory: String(medicalHistory || "").trim(),
       paymentMethod: "sslcommerz",
       paymentStatus: "unpaid", // SSLCommerz ভেরিফিকেশনের পর paid হবে
       status: "pending", // confirmed হবে ভেরিফিকেশনের পর
@@ -193,7 +209,7 @@ router.post("/init", verifyToken, verifyRole("patient"), async (req, res) => {
       cus_city: "Dhaka",
       cus_postcode: "1207",
       cus_country: "Bangladesh",
-      cus_phone: req.dbUser.phone || "01700000000",
+      cus_phone: customerPhone || "01700000000",
       value_a: insertedAppointmentId.toString(),
       value_b: lockedSlot._id.toString(),
     });
@@ -273,7 +289,7 @@ router.post("/success", async (req, res) => {
       );
     }
 
-    // আগে থেকেই IPN দিয়ে paid হয়ে থাকলে সরাসরি সাকসেস পেজে পাঠিয়ে দাও
+    // আগে থেকেই IPN দিয়ে paid হয়ে থাকলে সরাসরি সাকসেস পেজে পাঠিয়ে দাও
     if (appointment.paymentStatus === "paid") {
       return res.redirect(303, buildSuccessRedirect(config.clientUrl, appointment));
     }
@@ -436,28 +452,4 @@ router.post("/cancel", async (req, res) => {
 
       if (appointment && appointment.paymentStatus !== "paid") {
         await db.collection("appointments").updateOne(
-          { _id: appointment._id },
-          {
-            $set: {
-              paymentStatus: "cancelled",
-              status: "cancelled",
-              updatedAt: new Date(),
-            },
-          }
-        );
-        await unlockSlot(db, appointment.slotId);
-      }
-    }
-  } catch (error) {
-    console.error("SSLCommerz Cancel Callback Error:", error);
-  }
-
-  return res.redirect(
-    303,
-    `${config.clientUrl}/doctors?payment=cancelled${
-      tranId ? `&tranId=${encodeURIComponent(tranId)}` : ""
-    }`
-  );
-});
-
-module.exports = router;
+          { _id: appointment._
