@@ -35,7 +35,7 @@ async function unlockSlot(db, slotId) {
       .collection("slots")
       .updateOne(
         { _id: new ObjectId(slotId) },
-        { $set: { isBooked: false },$unset: { bookedAt: "" } }
+        { $set: { isBooked: false }, $unset: { bookedAt: "" } }
       );
   }
 }
@@ -297,7 +297,13 @@ router.post("/success", async (req, res) => {
     if (!valId) {
       await db.collection("appointments").updateOne(
         { _id: appointment._id },
-        { $set: { paymentStatus: "failed", status: "cancelled", updatedAt: new Date() } }
+        {
+          $set: {
+            paymentStatus: "failed",
+            status: "cancelled",
+            updatedAt: new Date(),
+          },
+        }
       );
       await unlockSlot(db, appointment.slotId);
       return res.redirect(
@@ -311,7 +317,13 @@ router.post("/success", async (req, res) => {
       console.error("SSLCommerz Validation Mismatch:", { tranId, validationData });
       await db.collection("appointments").updateOne(
         { _id: appointment._id },
-        { $set: { paymentStatus: "failed", status: "cancelled", updatedAt: new Date() } }
+        {
+          $set: {
+            paymentStatus: "failed",
+            status: "cancelled",
+            updatedAt: new Date(),
+          },
+        }
       );
       await unlockSlot(db, appointment.slotId);
       return res.redirect(
@@ -353,7 +365,9 @@ router.post("/ipn", async (req, res) => {
   const valId = String(req.body?.val_id || "").trim();
 
   if (!tranId || !valId) {
-    return res.status(400).json({ success: false, message: "Missing tran_id or val_id" });
+    return res
+      .status(400)
+      .json({ success: false, message: "Missing tran_id or val_id" });
   }
 
   try {
@@ -363,16 +377,22 @@ router.post("/ipn", async (req, res) => {
       .findOne({ transactionId: tranId });
 
     if (!appointment) {
-      return res.status(404).json({ success: false, message: "Appointment not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Appointment not found" });
     }
 
     if (appointment.paymentStatus === "paid") {
-      return res.status(200).json({ success: true, message: "Already validated" });
+      return res
+        .status(200)
+        .json({ success: true, message: "Already validated" });
     }
 
     const validationData = await validateWithSSLCommerz(valId, config);
     if (!isValidatedMatch(validationData, appointment)) {
-      return res.status(400).json({ success: false, message: "Validation failed" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Validation failed" });
     }
 
     await db.collection("appointments").updateOne(
@@ -394,7 +414,9 @@ router.post("/ipn", async (req, res) => {
     return res.status(200).json({ success: true, message: "IPN validated" });
   } catch (error) {
     console.error("SSLCommerz IPN Error:", error);
-    return res.status(500).json({ success: false, message: "IPN processing error" });
+    return res
+      .status(500)
+      .json({ success: false, message: "IPN processing error" });
   }
 });
 
@@ -452,4 +474,28 @@ router.post("/cancel", async (req, res) => {
 
       if (appointment && appointment.paymentStatus !== "paid") {
         await db.collection("appointments").updateOne(
-          { _id: appointment._
+          { _id: appointment._id },
+          {
+            $set: {
+              paymentStatus: "cancelled",
+              status: "cancelled",
+              updatedAt: new Date(),
+            },
+          }
+        );
+        await unlockSlot(db, appointment.slotId);
+      }
+    }
+  } catch (error) {
+    console.error("SSLCommerz Cancel Callback Error:", error);
+  }
+
+  return res.redirect(
+    303,
+    `${config.clientUrl}/doctors?payment=cancelled${
+      tranId ? `&tranId=${encodeURIComponent(tranId)}` : ""
+    }`
+  );
+});
+
+module.exports = router;
